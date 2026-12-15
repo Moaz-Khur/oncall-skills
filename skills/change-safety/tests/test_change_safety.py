@@ -1297,6 +1297,56 @@ class TestHostNamespaces(unittest.TestCase):
         self.assertEqual(bump_rules, {"image-change"})
 
 
+class TestReadOnlyRootFilesystem(unittest.TestCase):
+    def _with_read_only(self, value=None, remove=False):
+        d = deployment()
+        sc = container(d).setdefault("securityContext", {})
+        if not remove:
+            sc["readOnlyRootFilesystem"] = value
+        return d
+
+    def test_disabled_or_removed_flagged_medium(self):
+        for after, shown in (
+            (self._with_read_only(False), "true -> false"),
+            (self._with_read_only(remove=True), "true -> unset"),
+        ):
+            with self.subTest(shown=shown):
+                F, _, found = rules([self._with_read_only(True)], [after])
+                self.assertEqual(found, {"read-only-root-filesystem-disabled"})
+                matched = [
+                    item
+                    for item in F.items
+                    if item["rule"] == "read-only-root-filesystem-disabled"
+                ]
+                self.assertEqual(matched[0]["severity"], "medium")
+                self.assertIn(shown, matched[0]["evidence"])
+
+    def test_dropping_the_whole_security_context_flagged(self):
+        no_context = deployment()
+        container(no_context).pop("securityContext", None)
+        _, _, found = rules([self._with_read_only(True)], [no_context])
+        self.assertIn("read-only-root-filesystem-disabled", found)
+
+    def test_enabling_unchanged_and_already_writable_stay_clean(self):
+        read_only = self._with_read_only(True)
+        writable = self._with_read_only(False)
+        for before, after in (
+            (writable, read_only),
+            (read_only, read_only),
+            (writable, writable),
+            (deployment(), self._with_read_only(False)),
+        ):
+            with self.subTest(before=before, after=after):
+                _, _, found = rules([before], [after])
+                self.assertEqual(found, set())
+
+    def test_pinned_image_bump_on_read_only_container_stays_clean(self):
+        bumped = self._with_read_only(True)
+        container(bumped)["image"] = "registry.example.com/web:1.0.1"
+        _, _, found = rules([self._with_read_only(True)], [bumped])
+        self.assertEqual(found, {"image-change"})
+
+
 def limit_range(entries=None):
     return {
         "apiVersion": "v1",

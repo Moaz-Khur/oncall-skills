@@ -1084,6 +1084,28 @@ def _check_security_context(F, b, a, label, name, pod_sc=None):
             "Allows setuid binaries to gain privileges inside the container.",
             "Keep allowPrivilegeEscalation: false.",
         )
+    if (
+        bsc.get("readOnlyRootFilesystem") is True
+        and asc.get("readOnlyRootFilesystem") is not True
+    ):
+        F.add(
+            "read-only-root-filesystem-disabled",
+            "medium",
+            label,
+            "%s container %r readOnlyRootFilesystem true -> %s"
+            % (
+                label,
+                name,
+                "unset"
+                if "readOnlyRootFilesystem" not in asc
+                else str(asc["readOnlyRootFilesystem"]).lower(),
+            ),
+            "The root filesystem becomes writable, in the same change that may "
+            "ship new code: a compromised process can drop binaries or rewrite "
+            "config for the life of the pod.",
+            "Keep readOnlyRootFilesystem: true and mount an emptyDir for the "
+            "paths the process must write.",
+        )
     if asc.get("runAsUser") == 0 and bsc.get("runAsUser") != 0:
         F.add(
             "run-as-root",
