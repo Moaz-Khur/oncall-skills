@@ -4167,6 +4167,27 @@ def _check_job(F, before, after, label):
             "Keep manualSelector false unless you are explicitly managing "
             "the Job selector and matching pod template labels by hand.",
         )
+    # suspend defaults to false when unset; turning it on deletes the
+    # Job's active pods and starts no new ones.
+    b_suspend = bspec.get("suspend")
+    a_suspend = aspec.get("suspend")
+    if b_suspend is not True and a_suspend is True:
+        F.add(
+            "job-suspended",
+            "medium",
+            label,
+            "%s %s.suspend: %s -> true"
+            % (
+                label,
+                path,
+                "false" if b_suspend is False else "unset (defaults to false)",
+            ),
+            "A suspended Job has its active pods deleted and starts no "
+            "new ones: the work silently stops while the manifest looks "
+            "deployed.",
+            "Confirm the pause is intended and time-boxed, and alert on "
+            "the job's expected output while it is suspended.",
+        )
     # successPolicy: dropping the policy, or rules in it, makes an
     # indexed Job wait for every index instead of succeeding early.
     b_sp = bspec.get("successPolicy")

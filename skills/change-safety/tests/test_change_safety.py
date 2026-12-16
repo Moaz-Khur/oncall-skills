@@ -4975,6 +4975,65 @@ class TestJobManualSelector(unittest.TestCase):
         self.assertNotIn("job-manual-selector-enabled", found)
 
 
+class TestJobSuspended(unittest.TestCase):
+    def _job(self, suspend=None, labels=None, cron=False):
+        spec = {
+            "template": {
+                "spec": {
+                    "restartPolicy": "Never",
+                    "containers": [{"name": "worker", "image": "app:1.0.0"}],
+                }
+            },
+        }
+        if suspend is not None:
+            spec["suspend"] = suspend
+        if cron:
+            d = {
+                "apiVersion": "batch/v1",
+                "kind": "CronJob",
+                "metadata": {"name": "nightly", "namespace": "prod"},
+                "spec": {"schedule": "0 2 * * *", "jobTemplate": {"spec": spec}},
+            }
+        else:
+            d = {
+                "apiVersion": "batch/v1",
+                "kind": "Job",
+                "metadata": {"name": "backfill", "namespace": "prod"},
+                "spec": spec,
+            }
+        if labels is not None:
+            d["metadata"]["labels"] = labels
+        return d
+
+    def test_job_suspended_flagged(self):
+        for before, after in (
+            (self._job(False), self._job(True)),
+            (self._job(None), self._job(True)),
+            (self._job(None, cron=True), self._job(True, cron=True)),
+        ):
+            F, _, found = rules([before], [after])
+            self.assertIn("job-suspended", found)
+            sev = {i["rule"]: i["severity"] for i in F.items}
+            self.assertEqual(sev["job-suspended"], "medium")
+
+    def test_job_suspended_safe_controls_clean(self):
+        for before, after in (
+            # Unsuspending or removing suspend stays clean.
+            (self._job(True), self._job(False)),
+            (self._job(True), self._job(None)),
+            (self._job(None), self._job(False)),
+            (self._job(True, cron=True), self._job(None, cron=True)),
+            # Unrelated label changes next to an unchanged value stay clean.
+            (self._job(True), self._job(True, labels={"team": "data"})),
+            (self._job(False), self._job(False, labels={"team": "data"})),
+        ):
+            _, _, found = rules([before], [after])
+            self.assertNotIn("job-suspended", found)
+        # Newly added Job stays clean.
+        _, _, found = rules([], [self._job(True)])
+        self.assertNotIn("job-suspended", found)
+
+
 class TestJobSuccessPolicy(unittest.TestCase):
     def _job(self, policy=None, labels=None, cron=False):
         spec = {
